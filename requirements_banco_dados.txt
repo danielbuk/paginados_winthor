@@ -1,0 +1,22 @@
+# Dependências para conexão com banco de dados
+# Instale apenas o que precisar para seu tipo de banco
+
+# SQL Server (WinThor)
+pyodbc>=4.0.39
+
+# Oracle
+cx_Oracle>=8.3.0
+
+# MySQL
+mysql-connector-python>=8.0.33
+
+# PostgreSQL
+psycopg2-binary>=2.9.7
+
+# Dependências comuns
+pandas>=2.3.0
+numpy>=2.3.0
+python-dateutil>=2.9.0
+
+# Logging
+colorama>=0.4.6
