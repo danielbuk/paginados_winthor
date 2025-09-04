@@ -5,7 +5,11 @@ from google.oauth2.service_account import Credentials
 import pandas as pd
 
 # --- Configurações do Google Sheets ---
-GOOGLE_CREDENTIALS_FILE = 'tensile-proxy-468412-t2-dd576fcb8c22.json'
+import os
+
+# Obtém o diretório onde este arquivo está localizado
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+GOOGLE_CREDENTIALS_FILE = os.path.join(SCRIPT_DIR, 'tensile-proxy-468412-t2-dd576fcb8c22.json')
 
 def _get_worksheet(spreadsheet_name, worksheet_name):
     """Função auxiliar para conectar e abrir uma aba específica."""

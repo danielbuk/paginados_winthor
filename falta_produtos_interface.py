@@ -33,6 +33,144 @@ try:
 except:
     locale.setlocale(locale.LC_ALL, '')
 
+
+# Classe removida - voltando ao PDF original com ReportLab
+    """Classe para gerar PDF profissional do relatório Falta de Produtos"""
+    
+    def __init__(self):
+        super().__init__(orientation='L', unit='mm', format='A4')
+        self.set_auto_page_break(auto=True, margin=25)
+        
+    def header(self):
+        """Cabeçalho profissional do PDF"""
+        self.set_font('Arial', 'B', 18)
+        self.cell(0, 12, 'DICON DISTRIBUIDORA', 0, 1, 'L')
+        self.set_font('Arial', 'B', 14)
+        self.cell(0, 8, 'RELATORIO FALTA DE PRODUTOS - ANALISE DE REPOSICAO', 0, 1, 'L')
+        self.set_font('Arial', '', 9)
+        self.cell(0, 6, f'Gerado em: {datetime.now().strftime("%d/%m/%Y as %H:%M")}', 0, 1, 'L')
+        self.ln(3)
+        self.set_draw_color(0, 0, 0)
+        self.line(10, self.get_y(), 287, self.get_y())
+        self.ln(8)
+    
+    def footer(self):
+        """Rodapé profissional do PDF"""
+        self.set_y(-20)
+        self.set_draw_color(0, 0, 0)
+        self.line(10, self.get_y(), 287, self.get_y())
+        self.ln(3)
+        self.set_font('Arial', '', 8)
+        self.cell(0, 5, f'Pagina {self.page_no()} - Relatorio Falta de Produtos DICON + VILOG', 0, 0, 'C')
+        self.set_font('Arial', 'I', 8)
+        self.cell(0, 5, 'Documento confidencial - Uso interno', 0, 0, 'R')
+    
+    def gerar_relatorio_simples(self, df, arquivo_saida="falta_produtos.pdf"):
+        """Gera o relatório PDF profissional"""
+        try:
+            self.add_page()
+            self.set_font('Arial', 'B', 12)
+            self.cell(0, 8, 'RESUMO EXECUTIVO', 0, 1, 'L')
+            self.ln(5)
+            
+            # KPIs
+            total_produtos = len(df)
+            estoque_total = df['total'].sum() if 'total' in df.columns else 0
+            valor_estimado = df['custo'].sum() if 'custo' in df.columns else 0
+            
+            self.set_font('Arial', 'B', 9)
+            self.cell(67, 4, 'PRODUTOS EM FALTA', 1, 0, 'C')
+            self.cell(67, 4, 'ESTOQUE BAIXO (CX)', 1, 0, 'C')
+            self.cell(67, 4, 'VALOR ESTIMADO', 1, 0, 'C')
+            self.cell(67, 4, 'PRIORIDADE', 1, 1, 'C')
+            
+            self.set_font('Arial', 'B', 12)
+            self.cell(67, 8, f'{total_produtos:,}'.replace(',', '.'), 1, 0, 'C')
+            self.cell(67, 8, f'{estoque_total:,.0f}'.replace(',', '.'), 1, 0, 'C')
+            valor_texto = f"R$ {valor_estimado:,.0f}".replace(',', 'X').replace('.', ',').replace('X', '.')
+            self.cell(67, 8, valor_texto, 1, 0, 'C')
+            self.cell(67, 8, 'URGENTE', 1, 1, 'C')
+            self.ln(10)
+            
+            # Tabela simplificada
+            self.set_font('Arial', 'B', 12)
+            self.cell(0, 8, 'DETALHAMENTO POR PRODUTO', 0, 1, 'L')
+            self.ln(3)
+            
+            # Cabeçalho
+            larguras = [15, 20, 65, 30, 25, 25, 30, 65]
+            headers = ['Pos.', 'Cod.', 'Produto', 'Depto', 'DICON', 'VILOG', 'Total', 'Embalagem']
+            
+            self.set_font('Arial', 'B', 8)
+            self.set_fill_color(240, 240, 240)
+            for header, largura in zip(headers, larguras):
+                self.cell(largura, 8, header, 1, 0, 'C', True)
+            self.ln()
+            
+            # Dados
+            self.set_font('Arial', '', 7)
+            self.set_fill_color(255, 255, 255)
+            for idx, (_, row) in enumerate(df.iterrows(), 1):
+                if self.get_y() > 180:
+                    self.add_page()
+                    self.set_font('Arial', 'B', 8)
+                    self.set_fill_color(240, 240, 240)
+                    for header, largura in zip(headers, larguras):
+                        self.cell(largura, 8, header, 1, 0, 'C', True)
+                    self.ln()
+                    self.set_font('Arial', '', 7)
+                    self.set_fill_color(255, 255, 255)
+                
+                # Usar índices para ser mais robusto
+                try:
+                    if hasattr(row, 'iloc'):
+                        # Se é Series do pandas, usar iloc
+                        dados = [
+                            str(idx),
+                            str(row.iloc[1] if len(row) > 1 else '')[:8],  # codigo
+                            str(row.iloc[2] if len(row) > 2 else '')[:32],  # produto  
+                            str(row.iloc[3] if len(row) > 3 else '')[:12],  # departamento
+                            str(row.iloc[5] if len(row) > 5 else 0),  # estoque_dicon
+                            str(row.iloc[6] if len(row) > 6 else 0),  # estoque_vilog
+                            str(row.iloc[7] if len(row) > 7 else 0),  # total
+                            str(row.iloc[4] if len(row) > 4 else '')[:28]  # embalagem
+                        ]
+                    else:
+                        # Fallback para nomes de colunas
+                        dados = [
+                            str(idx),
+                            str(row.get('codigo', ''))[:8],
+                            str(row.get('produto', ''))[:32],
+                            str(row.get('departamento', ''))[:12],
+                            str(row.get('estoque_dicon', 0)),
+                            str(row.get('estoque_vilog', 0)),
+                            str(row.get('total', 0)),
+                            str(row.get('embalagem', ''))[:28]
+                        ]
+                except:
+                    # Fallback simples
+                    dados = [str(idx)] + [str(x)[:20] for x in row[:7]]
+                
+                for dado, largura in zip(dados, larguras):
+                    self.cell(largura, 6, dado, 1, 0, 'C')
+                self.ln()
+            
+            # Observações
+            self.ln(8)
+            self.set_font('Arial', 'B', 10)
+            self.cell(0, 6, 'OBSERVACOES IMPORTANTES:', 0, 1, 'L')
+            self.set_font('Arial', '', 9)
+            self.cell(0, 5, '- Estoque Total = Estoque DICON + Estoque VILOG (integracao automatica)', 0, 1, 'L')
+            self.cell(0, 5, '- Produtos com estoque baixo ou zerado - PRIORIDADE DE COMPRA', 0, 1, 'L')
+            self.cell(0, 5, '- Analise baseada em historico de vendas e movimentacao', 0, 1, 'L')
+            
+            self.output(arquivo_saida)
+            return True
+            
+        except Exception as e:
+            print(f"Erro ao gerar PDF: {e}")
+            return False
+
 SQL_PRODUTOS = """
 SELECT 
     P.CODPROD, 
@@ -310,7 +448,7 @@ class FaltaProdutosInterface:
             # Calcular estoques
             qtunitcx = int(float(produto.get('qtunitcx') or 0))
             estoque_sql_units = int(produto['disponivel_un']) if pd.notna(produto['disponivel_un']) else 0
-            estoque_sql_caixas = int(round(estoque_sql_units / qtunitcx)) if qtunitcx > 0 else 0
+            estoque_sql_caixas = int(estoque_sql_units / qtunitcx) if qtunitcx > 0 else 0
             estoque_vilog_caixas = self.estoque_vilog.get(codprod, 0)
             estoque_total = estoque_sql_caixas + estoque_vilog_caixas
             
@@ -388,8 +526,6 @@ class FaltaProdutosInterface:
             # Gerar PDF
             self.criar_pdf(produtos_pdf)
             
-            messagebox.showinfo("Sucesso", "PDF gerado com sucesso!")
-            
         except Exception as e:
             messagebox.showerror("Erro", f"Erro ao gerar PDF: {e}")
     
@@ -432,7 +568,7 @@ class FaltaProdutosInterface:
             for mn in meses_nome:
                 qtqtd = compras_meses_units[mn]
                 if qtunitcx > 0:
-                    caixas = int(round(qtqtd / qtunitcx))
+                    caixas = int(qtqtd / qtunitcx)
                 else:
                     caixas = 0
                 compras_meses_caixas.append(caixas)
@@ -440,7 +576,7 @@ class FaltaProdutosInterface:
             
             # Estoques
             estoque_sql_units = int(p['disponivel_un']) if pd.notna(p['disponivel_un']) else 0
-            estoque_sql_caixas = int(round(estoque_sql_units / qtunitcx)) if qtunitcx > 0 else 0
+            estoque_sql_caixas = int(estoque_sql_units / qtunitcx) if qtunitcx > 0 else 0
             qtd_vilog = self.estoque_vilog.get(codprod, 0)
             estoque_total = estoque_sql_caixas + qtd_vilog
             

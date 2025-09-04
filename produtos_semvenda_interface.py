@@ -325,7 +325,7 @@ class ProdutosSemVendaInterface:
                 for mn in meses_nome:
                     qtqtd = compras_meses_units[mn]
                     if qtunitcx > 0:
-                        caixas = int(round(qtqtd / qtunitcx))
+                        caixas = int(qtqtd / qtunitcx)
                     else:
                         caixas = 0
                     compras_meses_caixas.append(caixas)
@@ -333,7 +333,7 @@ class ProdutosSemVendaInterface:
                 
                 # Calcular estoques
                 estoque_dicon_unidades = int(p.get('disponivel_un') or 0)
-                estoque_dicon_caixas = int(round(estoque_dicon_unidades / qtunitcx)) if qtunitcx > 0 else 0
+                estoque_dicon_caixas = int(estoque_dicon_unidades / qtunitcx) if qtunitcx > 0 else 0
                 estoque_vilog_caixas = self.estoque_vilog.get(codprod, 0)
                 estoque_total_caixas = estoque_dicon_caixas + estoque_vilog_caixas
                 
@@ -461,8 +461,6 @@ class ProdutosSemVendaInterface:
             
             # Gerar PDF
             self.criar_pdf(produtos_pdf)
-            
-            messagebox.showinfo("Sucesso", "PDF gerado com sucesso!")
             
         except Exception as e:
             messagebox.showerror("Erro", f"Erro ao gerar PDF: {e}")

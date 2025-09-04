@@ -7,8 +7,6 @@ Conecta ao Oracle WinThor DICON para dados reais
 
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import ttkbootstrap as ttk_bs
-from ttkbootstrap.constants import *
 import pandas as pd
 import numpy as np
 import oracledb
@@ -20,30 +18,48 @@ from openpyxl.styles import Font, PatternFill, Alignment
 import os
 import sys
 import warnings
+from google_sheets_api import get_vilog_stock_data
 
 # Suprimir warnings do pandas sobre oracledb
 warnings.filterwarnings("ignore", message="pandas only supports SQLAlchemy connectable")
 
 class PDFRelatorioABCOracle(FPDF):
-    """Classe para gerar PDF do relatório ABC com dados Oracle"""
+    """Classe para gerar PDF profissional do relatório ABC"""
     
     def __init__(self):
         super().__init__(orientation='L', unit='mm', format='A4')
-        self.set_auto_page_break(auto=True, margin=20)
+        self.set_auto_page_break(auto=True, margin=25)
         
     def header(self):
-        """Cabeçalho do PDF"""
-        self.set_font('Arial', 'B', 16)
-        self.cell(0, 10, 'RELATÓRIO ABC - ANÁLISE DE VENDAS E MARGEM', 0, 1, 'C')
-        self.set_font('Arial', '', 10)
-        self.cell(0, 8, f'Gerado em: {datetime.now().strftime("%d/%m/%Y às %H:%M")}', 0, 1, 'C')
-        self.ln(10)
+        """Cabeçalho profissional do PDF"""
+        # Logo/Nome da empresa
+        self.set_font('Arial', 'B', 18)
+        self.cell(0, 12, 'DICON DISTRIBUIDORA', 0, 1, 'L')
+        
+        # Título do relatório
+        self.set_font('Arial', 'B', 14)
+        self.cell(0, 8, 'RELATORIO ABC - ANALISE DE PERFORMANCE DE PRODUTOS', 0, 1, 'L')
+        
+        # Data e hora
+        self.set_font('Arial', '', 9)
+        self.cell(0, 6, f'Gerado em: {datetime.now().strftime("%d/%m/%Y as %H:%M")}', 0, 1, 'L')
+        
+        # Linha separadora
+        self.ln(3)
+        self.set_draw_color(0, 0, 0)
+        self.line(10, self.get_y(), 287, self.get_y())
+        self.ln(8)
     
     def footer(self):
-        """Rodapé do PDF"""
-        self.set_y(-15)
+        """Rodapé profissional do PDF"""
+        self.set_y(-20)
+        self.set_draw_color(0, 0, 0)
+        self.line(10, self.get_y(), 287, self.get_y())
+        self.ln(3)
+        self.set_font('Arial', '', 8)
+        self.cell(0, 5, f'Pagina {self.page_no()} - Relatorio ABC DICON + VILOG', 0, 0, 'C')
         self.set_font('Arial', 'I', 8)
-        self.cell(0, 10, f'Página {self.page_no()}', 0, 0, 'C')
+        self.cell(0, 5, 'Documento confidencial - Uso interno', 0, 0, 'R')
     
     def formatar_valor_brasileiro(self, valor):
         """Formatar valor em formato brasileiro"""
@@ -57,102 +73,167 @@ class PDFRelatorioABCOracle(FPDF):
             return "0"
         return f"{numero:,.0f}".replace(',', '.')
     
-    def adicionar_informacoes_relatorio(self, filtros, total_produtos):
-        """Adiciona informações do relatório"""
+    def adicionar_resumo_executivo(self, df, filtros):
+        """Adiciona resumo executivo com KPIs principais"""
         self.set_font('Arial', 'B', 12)
-        self.cell(0, 8, 'INFORMAÇÕES DO RELATÓRIO', 0, 1, 'L')
-        self.ln(5)
+        self.cell(0, 8, 'RESUMO EXECUTIVO', 0, 1, 'L')
+        self.ln(2)
         
-        # Informações em duas colunas
-        info_data = [
-            ['Período:', f"{filtros['data_inicio']} até {filtros['data_fim']}"],
-            ['Departamento:', filtros.get('departamento', 'Todos')],
-            ['Total de Produtos:', str(total_produtos)],
-            ['Produto Específico:', filtros.get('produto_especifico', 'Todos')]
-        ]
+        # Calcular KPIs
+        total_produtos = len(df)
+        faturamento_total = df['valor_venda'].sum()
+        margem_media = (df['valor_contribuicao'].sum() / df['valor_venda'].sum() * 100) if df['valor_venda'].sum() > 0 else 0
+        estoque_total_valor = (df['qt_estoque'] * df['valor_entrada'] / df['qt_entrada']).sum() if df['qt_entrada'].sum() > 0 else 0
         
+        # Informações do período
+        self.set_font('Arial', 'B', 10)
+        self.cell(60, 6, 'PERIODO ANALISADO:', 0, 0, 'L')
         self.set_font('Arial', '', 10)
-        for label, valor in info_data:
-            self.cell(80, 6, label, 0, 0, 'L')
-            self.cell(0, 6, valor, 0, 1, 'L')
+        self.cell(0, 6, f"{filtros['data_inicio']} ate {filtros['data_fim']}", 0, 1, 'L')
         
-        self.ln(10)
+        self.set_font('Arial', 'B', 10)
+        self.cell(60, 6, 'DEPARTAMENTO:', 0, 0, 'L')
+        self.set_font('Arial', '', 10)
+        self.cell(0, 6, filtros.get('departamento', 'Todos os Departamentos'), 0, 1, 'L')
+        
+        self.ln(3)
+        
+        # KPIs em caixas
+        self.set_font('Arial', 'B', 11)
+        self.cell(0, 6, 'INDICADORES PRINCIPAIS:', 0, 1, 'L')
+        self.ln(2)
+        
+        # Primeira linha de KPIs
+        kpi_width = 67
+        self.set_font('Arial', 'B', 9)
+        
+        # KPI 1: Total de Produtos
+        self.cell(kpi_width, 4, 'PRODUTOS ANALISADOS', 1, 0, 'C')
+        self.cell(kpi_width, 4, 'FATURAMENTO TOTAL', 1, 0, 'C')
+        self.cell(kpi_width, 4, 'MARGEM MÉDIA', 1, 0, 'C')
+        self.cell(kpi_width, 4, 'ESTOQUE TOTAL (CX)', 1, 1, 'C')
+        
+        self.set_font('Arial', 'B', 14)
+        self.cell(kpi_width, 8, f'{total_produtos:,}'.replace(',', '.'), 1, 0, 'C')
+        self.cell(kpi_width, 8, self.formatar_valor_brasileiro(faturamento_total), 1, 0, 'C')
+        self.cell(kpi_width, 8, f'{margem_media:.2f}%'.replace('.', ','), 1, 0, 'C')
+        self.cell(kpi_width, 8, f'{df["qt_estoque"].sum():,.0f}'.replace(',', '.'), 1, 1, 'C')
+        
+        self.ln(8)
     
     def adicionar_cabecalho_tabela(self):
-        """Adiciona cabeçalho da tabela"""
-        larguras = [20, 30, 80, 25, 35, 25, 40, 25]
+        """Adiciona cabeçalho profissional da tabela"""
+        # Título da seção
+        self.set_font('Arial', 'B', 12)
+        self.cell(0, 8, 'DETALHAMENTO POR PRODUTO', 0, 1, 'L')
+        self.ln(3)
+        
+        larguras = [18, 22, 73, 28, 38, 30, 42, 24]
         
         headers = [
-            'Pos.', 'Código\nProduto', 'Nome do\nProduto', 
-            'Qt. Est.\n(Caixas)', 'Vl. Entrada\n(R$ Comprado)', 
-            'Qt. Venda\n(Caixas\nVendidas)', 'Vl. Venda\n(Faturamento\n- Devolução)', 
-            'Margem\nLucro (%)'
+            'Pos.', 'Código', 'Nome do Produto', 
+            'Est. Total\n(Caixas)', 'Vl. Comprado\n(R$)', 
+            'Qt. Venda\n(Caixas)', 'Faturamento\n(R$)', 
+            'Margem\n(%)'
         ]
         
-        self.set_font('Arial', 'B', 8)
-        self.set_fill_color(25, 25, 112)
-        self.set_text_color(255, 255, 255)
+        # Cabeçalho simples e limpo
+        self.set_font('Arial', 'B', 9)
+        self.set_fill_color(240, 240, 240)  # Cinza claro
+        self.set_text_color(0, 0, 0)
         
         for i, (header, largura) in enumerate(zip(headers, larguras)):
-            self.cell(largura, 15, header, 1, 0, 'C', True)
+            self.cell(largura, 12, header, 1, 0, 'C', True)
         
         self.ln()
-        self.set_text_color(0, 0, 0)
+        self.set_fill_color(255, 255, 255)  # Volta para branco
         return larguras
     
     def adicionar_linha_dados(self, dados, larguras, is_total=False):
-        """Adiciona linha de dados à tabela"""
-        altura_linha = 8
+        """Adiciona linha de dados à tabela de forma profissional"""
+        altura_linha = 6
         y_start = self.get_y()
-        x_start = self.get_x()
         
-        if y_start + altura_linha > self.h - 30:
+        # Verificar se precisa de nova página
+        if y_start + altura_linha > self.h - 35:
             self.add_page()
             larguras = self.adicionar_cabecalho_tabela()
             y_start = self.get_y()
         
+        # Configurar fonte e cor para linha total
+        if is_total:
+            self.set_font('Arial', 'B', 9)
+            self.set_fill_color(230, 230, 230)  # Cinza mais claro para totais
+        else:
+            self.set_font('Arial', '', 8)
+            self.set_fill_color(255, 255, 255)  # Branco para dados normais
+        
         alinhamentos = ['C', 'C', 'L', 'R', 'R', 'R', 'R', 'C']
         
+        # Adicionar dados
         for i, (dado, largura, align) in enumerate(zip(dados, larguras, alinhamentos)):
-            x = x_start + sum(larguras[:i])
-            self.set_xy(x, y_start)
-            self.cell(largura, altura_linha, str(dado)[:20], 1, 0, align, is_total)
+            # Truncar texto longo para caber na célula
+            texto = str(dado)
+            if i == 2:  # Nome do produto - 73mm permite ~36-38 caracteres
+                if len(texto) > 38:
+                    texto = texto[:35] + "..."
+            elif i == 7 and len(texto) > 8:  # Margem % - célula menor
+                texto = texto[:8]
+            elif len(texto) > 15:
+                texto = texto[:15]
+            
+            self.cell(largura, altura_linha, texto, 1, 0, align, is_total)
         
         self.ln()
         return larguras
     
     def gerar_relatorio(self, df, filtros, arquivo_saida="relatorio_abc.pdf"):
-        """Gera o relatório completo em PDF"""
+        """Gera o relatório completo profissional em PDF"""
         try:
             self.add_page()
-            self.adicionar_informacoes_relatorio(filtros, len(df))
+            
+            # Resumo executivo com KPIs
+            self.adicionar_resumo_executivo(df, filtros)
+            
+            # Cabeçalho da tabela
             larguras = self.adicionar_cabecalho_tabela()
             
+            # Dados dos produtos
             for _, row in df.iterrows():
                 dados = [
                     str(row['posicao']),
                     str(row['codprod']),
-                    str(row['nome_produto'])[:25],
+                    str(row['nome_produto']),
                     self.formatar_numero_brasileiro(row['qt_estoque']),
                     self.formatar_valor_brasileiro(row['valor_entrada']),
                     self.formatar_numero_brasileiro(row['qt_venda']),
                     self.formatar_valor_brasileiro(row['valor_venda']),
-                    f"{row['margem_lucro']:.1f}%"
+                    f"{row['margem_lucro']:.2f}%".replace('.', ',')
                 ]
                 larguras = self.adicionar_linha_dados(dados, larguras)
             
-            # Totais
+            # Linha de totais
+            self.ln(2)
             totais = [
                 'TOTAIS',
                 '',
-                '',
+                f'{len(df)} produtos',
                 self.formatar_numero_brasileiro(df['qt_estoque'].sum()),
                 self.formatar_valor_brasileiro(df['valor_entrada'].sum()),
                 self.formatar_numero_brasileiro(df['qt_venda'].sum()),
                 self.formatar_valor_brasileiro(df['valor_venda'].sum()),
-                f"{(df['valor_contribuicao'].sum() / df['valor_venda'].sum() * 100):.1f}%"
+                f"{(df['valor_contribuicao'].sum() / df['valor_venda'].sum() * 100):.2f}%".replace('.', ',')
             ]
             self.adicionar_linha_dados(totais, larguras, is_total=True)
+            
+            # Adicionar observações importantes
+            self.ln(8)
+            self.set_font('Arial', 'B', 10)
+            self.cell(0, 6, 'OBSERVACOES IMPORTANTES:', 0, 1, 'L')
+            self.set_font('Arial', '', 9)
+            self.cell(0, 5, '- Estoque Total = Estoque DICON + Estoque VILOG (integracao automatica)', 0, 1, 'L')
+            self.cell(0, 5, '- Margem calculada sobre faturamento liquido (vendas - devolucoes)', 0, 1, 'L')
+            self.cell(0, 5, '- Produtos ordenados por faturamento (maior para menor)', 0, 1, 'L')
             
             self.output(arquivo_saida)
             return True
@@ -165,10 +246,19 @@ class PDFRelatorioABCOracle(FPDF):
 class RelatorioABCOracle:
     """Sistema principal do Relatório ABC conectado ao Oracle"""
     
-    def __init__(self):
-        self.root = ttk_bs.Window(themename="darkly")
-        self.root.title("📊 Relatório ABC - Análise de Vendas e Margem (Oracle)")
-        self.root.geometry("1400x800")
+    def __init__(self, master=None):
+        # Se master for None, criar janela própria (modo standalone)
+        # Se master for fornecido, usar como componente integrado
+        if master is None:
+            self.root = tk.Tk()
+            self.root.title("📊 Relatório ABC - Análise de Vendas e Margem (Oracle)")
+            self.root.geometry("1400x800")
+            self.master = self.root
+            self.is_standalone = True
+        else:
+            self.master = master
+            self.root = master
+            self.is_standalone = False
         
         # Configuração do Oracle
         self.oracle_config = {
@@ -195,9 +285,17 @@ class RelatorioABCOracle:
         self.dados_oracle = pd.DataFrame()
         self.dados_filtrados = pd.DataFrame()
         self.departamentos = {}
+        self.estoque_vilog = {}
+        
+        # Frame principal para o componente
+        self.main_frame = ttk.Frame(self.master, padding="10")
         
         self._criar_interface()
         self._carregar_departamentos()
+    
+    def get_frame(self):
+        """Retorna o frame principal da interface para integração"""
+        return self.main_frame
         
     def _get_db_connection(self):
         """Conecta ao banco Oracle"""
@@ -445,126 +543,141 @@ class RelatorioABCOracle:
     
     def _criar_interface(self):
         """Cria a interface principal"""
-        # Frame principal
-        main_frame = ttk_bs.Frame(self.root, padding=20)
-        main_frame.pack(fill=BOTH, expand=True)
+        # Configurar grid do frame principal
+        if self.is_standalone:
+            self.main_frame.pack(fill=tk.BOTH, expand=True)
+        else:
+            self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+            self.master.columnconfigure(0, weight=1)
+            self.master.rowconfigure(0, weight=1)
+        
+        self.main_frame.columnconfigure(0, weight=1)
+        self.main_frame.rowconfigure(3, weight=1)
         
         # Título
-        title_frame = ttk_bs.Frame(main_frame)
-        title_frame.pack(fill=X, pady=(0, 20))
+        title_frame = ttk.Frame(self.main_frame)
+        title_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(0, 20))
         
-        title_label = ttk_bs.Label(
+        title_label = ttk.Label(
             title_frame,
             text="📊 RELATÓRIO ABC - ANÁLISE DE VENDAS E MARGEM",
-            font=("Arial", 16, "bold"),
-            bootstyle="primary"
+            font=("Arial", 16, "bold")
         )
         title_label.pack()
         
-        subtitle_label = ttk_bs.Label(
+        subtitle_label = ttk.Label(
             title_frame,
             text="Sistema conectado ao Oracle WinThor DICON",
-            font=("Arial", 10),
-            bootstyle="secondary"
+            font=("Arial", 10)
         )
         subtitle_label.pack()
         
         # Frame de filtros
-        filtros_frame = ttk_bs.LabelFrame(main_frame, text="🔧 Filtros", padding=15)
-        filtros_frame.pack(fill=X, pady=(0, 20))
+        filtros_frame = ttk.LabelFrame(self.main_frame, text="🔧 Filtros", padding="15")
+        filtros_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 20))
+        filtros_frame.columnconfigure(1, weight=1)
         
         # Primeira linha de filtros
-        filtros_row1 = ttk_bs.Frame(filtros_frame)
-        filtros_row1.pack(fill=X, pady=(0, 10))
+        filtros_row1 = ttk.Frame(filtros_frame)
+        filtros_row1.grid(row=0, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 10))
         
         # Departamento
-        ttk_bs.Label(filtros_row1, text="Departamento:").pack(side=LEFT)
-        self.depto_combo = ttk_bs.Combobox(
+        ttk.Label(filtros_row1, text="Departamento:").pack(side=tk.LEFT)
+        self.depto_combo = ttk.Combobox(
             filtros_row1,
             textvariable=self.departamento_var,
             width=30,
             state="readonly"
         )
-        self.depto_combo.pack(side=LEFT, padx=(5, 20))
+        self.depto_combo.pack(side=tk.LEFT, padx=(5, 20))
         
         # Produto específico
-        ttk_bs.Label(filtros_row1, text="Produto:").pack(side=LEFT)
-        produto_entry = ttk_bs.Entry(
+        ttk.Label(filtros_row1, text="Produto:").pack(side=tk.LEFT)
+        produto_entry = ttk.Entry(
             filtros_row1,
             textvariable=self.produto_var,
             width=30
         )
-        produto_entry.pack(side=LEFT, padx=(5, 20))
+        produto_entry.pack(side=tk.LEFT, padx=(5, 20))
         
-        # Segunda linha de filtros
-        filtros_row2 = ttk_bs.Frame(filtros_frame)
-        filtros_row2.pack(fill=X, pady=(0, 15))
+        # Segunda linha de filtros - Datas
+        filtros_row2 = ttk.Frame(filtros_frame)
+        filtros_row2.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 15))
         
         # Data início
-        ttk_bs.Label(filtros_row2, text="Data Início:").pack(side=LEFT)
-        data_inicio_entry = ttk_bs.DateEntry(
+        ttk.Label(filtros_row2, text="Data Início (DD/MM/AAAA):").pack(side=tk.LEFT)
+        data_inicio_entry = ttk.Entry(
             filtros_row2,
-            dateformat='%d/%m/%Y'
+            textvariable=self.data_inicio_var,
+            width=12
         )
-        data_inicio_entry.pack(side=LEFT, padx=(5, 20))
-        data_inicio_entry.entry.configure(textvariable=self.data_inicio_var)
+        data_inicio_entry.pack(side=tk.LEFT, padx=(5, 20))
         
         # Data fim
-        ttk_bs.Label(filtros_row2, text="Data Fim:").pack(side=LEFT)
-        data_fim_entry = ttk_bs.DateEntry(
+        ttk.Label(filtros_row2, text="Data Fim (DD/MM/AAAA):").pack(side=tk.LEFT)
+        data_fim_entry = ttk.Entry(
             filtros_row2,
-            dateformat='%d/%m/%Y'
+            textvariable=self.data_fim_var,
+            width=12
         )
-        data_fim_entry.pack(side=LEFT, padx=(5, 20))
-        data_fim_entry.entry.configure(textvariable=self.data_fim_var)
+        data_fim_entry.pack(side=tk.LEFT, padx=(5, 20))
+        
+        # Definir datas padrão (últimos 30 dias)
+        from datetime import datetime, timedelta
+        hoje = datetime.now()
+        data_fim = hoje.strftime("%d/%m/%Y")
+        data_inicio = (hoje - timedelta(days=30)).strftime("%d/%m/%Y")
+        self.data_inicio_var.set(data_inicio)
+        self.data_fim_var.set(data_fim)
         
         # Botões
-        botoes_frame = ttk_bs.Frame(filtros_frame)
-        botoes_frame.pack(fill=X)
+        botoes_frame = ttk.Frame(filtros_frame)
+        botoes_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E))
         
-        ttk_bs.Button(
+        ttk.Button(
             botoes_frame,
             text="🔍 Buscar Dados",
             command=self._buscar_dados,
-            bootstyle="primary",
             width=15
-        ).pack(side=LEFT, padx=(0, 10))
+        ).pack(side=tk.LEFT, padx=(0, 10))
         
-        ttk_bs.Button(
+        ttk.Button(
             botoes_frame,
             text="📄 Gerar PDF",
             command=self._gerar_pdf,
-            bootstyle="success",
             width=15
-        ).pack(side=LEFT, padx=(0, 10))
+        ).pack(side=tk.LEFT, padx=(0, 10))
         
-        ttk_bs.Button(
+        ttk.Button(
             botoes_frame,
             text="📊 Gerar Excel",
             command=self._gerar_excel,
-            bootstyle="info",
             width=15
-        ).pack(side=LEFT)
+        ).pack(side=tk.LEFT)
         
         # Frame da tabela
-        tabela_frame = ttk_bs.LabelFrame(main_frame, text="📋 Resultados", padding=15)
-        tabela_frame.pack(fill=BOTH, expand=True, pady=(0, 20))
+        tabela_frame = ttk.LabelFrame(self.main_frame, text="📋 Resultados", padding="15")
+        tabela_frame.grid(row=2, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 20))
+        tabela_frame.columnconfigure(0, weight=1)
+        tabela_frame.rowconfigure(0, weight=1)
         
-        tree_frame = ttk_bs.Frame(tabela_frame)
-        tree_frame.pack(fill=BOTH, expand=True)
+        tree_frame = ttk.Frame(tabela_frame)
+        tree_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        tree_frame.columnconfigure(0, weight=1)
+        tree_frame.rowconfigure(0, weight=1)
         
         colunas = [
             ("pos", "Pos.", 50),
             ("codprod", "Código", 80),
             ("nome_produto", "Nome do Produto", 250),
-            ("qt_estoque", "Qt. Est. (Caixas)", 120),
+            ("qt_estoque", "Qt. Est. Total (CX)", 130),
             ("vl_entrada", "Vl. Entrada (R$)", 120),
             ("qt_venda", "Qt. Venda (Caixas)", 120),
             ("vl_venda", "Vl. Venda (R$)", 120),
             ("margem", "Margem Lucro (%)", 120)
         ]
         
-        self.tree = ttk_bs.Treeview(
+        self.tree = ttk.Treeview(
             tree_frame,
             columns=[col[0] for col in colunas],
             show="headings",
@@ -576,29 +689,44 @@ class RelatorioABCOracle:
             self.tree.column(col_id, width=col_width, anchor='center')
         
         # Scrollbars
-        v_scrollbar = ttk_bs.Scrollbar(tree_frame, orient=VERTICAL, command=self.tree.yview)
-        h_scrollbar = ttk_bs.Scrollbar(tree_frame, orient=HORIZONTAL, command=self.tree.xview)
+        v_scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        h_scrollbar = ttk.Scrollbar(tree_frame, orient=tk.HORIZONTAL, command=self.tree.xview)
         
         self.tree.configure(yscrollcommand=v_scrollbar.set, xscrollcommand=h_scrollbar.set)
         
-        self.tree.pack(side=LEFT, fill=BOTH, expand=True)
-        v_scrollbar.pack(side=RIGHT, fill=Y)
-        h_scrollbar.pack(side=BOTTOM, fill=X)
+        self.tree.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        v_scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        h_scrollbar.grid(row=1, column=0, sticky=(tk.W, tk.E))
         
-        # Status bar
+        # Status bar com indicador VILOG
+        status_frame = ttk.Frame(self.main_frame)
+        status_frame.grid(row=3, column=0, sticky=(tk.W, tk.E), pady=(10, 0))
+        status_frame.columnconfigure(0, weight=1)
+        
         self.status_var = tk.StringVar()
         self.status_var.set("Pronto para buscar dados do Oracle")
         
-        status_bar = ttk_bs.Label(
-            main_frame,
+        status_bar = ttk.Label(
+            status_frame,
             textvariable=self.status_var,
-            bootstyle="secondary",
             font=("Arial", 9)
         )
-        status_bar.pack(fill=X, pady=(10, 0))
+        status_bar.grid(row=0, column=0, sticky=tk.W)
+        
+        # Indicador VILOG
+        self.vilog_status_var = tk.StringVar()
+        self.vilog_status_var.set("❌ VILOG não carregado")
+        
+        vilog_status = ttk.Label(
+            status_frame,
+            textvariable=self.vilog_status_var,
+            font=("Arial", 9, "bold"),
+            foreground="red"
+        )
+        vilog_status.grid(row=0, column=1, sticky=tk.E, padx=(10, 0))
     
     def _buscar_dados(self):
-        """Busca dados do Oracle"""
+        """Busca dados do Oracle e integra com VILOG"""
         try:
             self.status_var.set("🔄 Buscando dados do Oracle...")
             self.root.update()
@@ -608,6 +736,21 @@ class RelatorioABCOracle:
                 messagebox.showerror("Erro", "Por favor, selecione as datas de início e fim.")
                 return
             
+            # Carregar dados VILOG primeiro
+            self.status_var.set("🔄 Carregando estoque VILOG...")
+            self.root.update()
+            
+            try:
+                self.estoque_vilog = get_vilog_stock_data()
+                # Normalizar chaves como string
+                self.estoque_vilog = {str(int(str(k).strip())): v for k, v in self.estoque_vilog.items() if k}
+                self.vilog_status_var.set(f"✅ VILOG OK ({len(self.estoque_vilog)} produtos)")
+                print(f"✅ VILOG carregado: {len(self.estoque_vilog)} produtos")
+            except Exception as e:
+                print(f"⚠️ Erro ao carregar VILOG: {e}")
+                self.estoque_vilog = {}
+                self.vilog_status_var.set("❌ VILOG falhou")
+            
             # Obter filtros
             data_inicio = self.data_inicio_var.get()
             data_fim = self.data_fim_var.get()
@@ -615,7 +758,10 @@ class RelatorioABCOracle:
             departamento_codigo = self.departamentos.get(departamento_nome, "ALL")
             produto_filtro = self.produto_var.get().strip()
             
-            # Carregar dados
+            # Carregar dados Oracle
+            self.status_var.set("🔄 Buscando dados do Oracle...")
+            self.root.update()
+            
             self.dados_oracle = self._carregar_dados_oracle(
                 data_inicio, data_fim, departamento_codigo, produto_filtro
             )
@@ -625,14 +771,38 @@ class RelatorioABCOracle:
                 self.status_var.set("Nenhum dado encontrado")
                 return
             
+            # Integrar estoque VILOG
+            self.status_var.set("🔄 Integrando estoque VILOG...")
+            self.root.update()
+            self._integrar_estoque_vilog()
+            
             self.dados_filtrados = self.dados_oracle.copy()
             self._atualizar_tabela()
             
-            self.status_var.set(f"✅ {len(self.dados_filtrados)} produtos carregados do Oracle")
+            self.status_var.set(f"✅ {len(self.dados_filtrados)} produtos carregados (Oracle + VILOG)")
             
         except Exception as e:
             messagebox.showerror("Erro", f"Erro ao buscar dados: {e}")
             self.status_var.set("Erro ao buscar dados")
+    
+    def _integrar_estoque_vilog(self):
+        """Integra estoque VILOG com os dados do Oracle"""
+        if self.dados_oracle.empty or not self.estoque_vilog:
+            return
+        
+        # Para cada produto, somar estoque Oracle + VILOG
+        for index, row in self.dados_oracle.iterrows():
+            codprod = str(row['codprod'])
+            estoque_oracle_caixas = row['qt_estoque']
+            estoque_vilog_caixas = self.estoque_vilog.get(codprod, 0)
+            
+            # Somar os estoques
+            estoque_total_caixas = estoque_oracle_caixas + estoque_vilog_caixas
+            
+            # Atualizar o DataFrame
+            self.dados_oracle.at[index, 'qt_estoque'] = estoque_total_caixas
+            
+        print(f"✅ Estoque VILOG integrado para {len(self.dados_oracle)} produtos")
     
     def _atualizar_tabela(self):
         """Atualiza dados da tabela"""
@@ -648,7 +818,7 @@ class RelatorioABCOracle:
                 f"R$ {row['valor_entrada']:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'),
                 f"{row['qt_venda']:,.0f}".replace(',', '.'),
                 f"R$ {row['valor_venda']:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'),
-                f"{row['margem_lucro']:.1f}%"
+                f"{row['margem_lucro']:.2f}%".replace('.', ',')
             ]
             
             self.tree.insert("", "end", values=valores)
@@ -725,8 +895,11 @@ class RelatorioABCOracle:
             messagebox.showerror("Erro", f"Erro ao gerar Excel: {e}")
     
     def executar(self):
-        """Executa a aplicação"""
-        self.root.mainloop()
+        """Executa a aplicação (apenas em modo standalone)"""
+        if self.is_standalone:
+            self.root.mainloop()
+        else:
+            print("⚠️ Método executar() não deve ser chamado quando integrado ao sistema unificado")
 
 
 if __name__ == "__main__":
